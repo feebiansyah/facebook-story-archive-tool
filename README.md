@@ -22,4 +22,5 @@ Token akun dan Page token hasil `/me/accounts` hanya berada di memori halaman da
 - GET berhasil dan ada Story `ARCHIVED`: pembacaan arsip terbukti untuk Fanpage tersebut.
 - DELETE mengembalikan `success: true`: penghapusan satu Story terbukti untuk Fanpage dan akses tersebut; selanjutnya baru desain penghapusan massal dengan konfirmasi dan laporan.
 - Meta menolak DELETE: catat kode/error; jangan menjanjikan penghapusan massal sebelum penyebabnya dipastikan.
+- Jika DELETE terhadap `post_id` menghasilkan kode 100/subkode 33, aplikasi menonaktifkan uji hapus lain pada Fanpage tersebut selama sesi ini. Ini membuktikan metode tersebut ditolak untuk akses yang diuji, bukan membuktikan semua kemungkinan integrasi Meta mustahil.
 - Daftar kosong: belum membuktikan bahwa endpoint tidak didukung; periksa arsip Fanpage dan hak akses.

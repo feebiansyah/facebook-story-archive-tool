@@ -16,6 +16,7 @@ export default function Home() {
   const [scanned, setScanned] = useState(0);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [tested, setTested] = useState(false);
+  const [blockedDeletePages, setBlockedDeletePages] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const selectedPage = pages.find((page) => page.id === selectedId);
@@ -33,6 +34,11 @@ export default function Home() {
       });
       const result = (await response.json()) as Result;
       if (!response.ok) {
+        if (action === "delete" && result.code === 100 && result.subcode === 33 && selectedPage) {
+          setBlockedDeletePages((current) => current.includes(selectedPage.id) ? current : [...current, selectedPage.id]);
+          setMessage("KESIMPULAN UJI: Arsip berhasil dibaca, tetapi Meta menolak penghapusan Story melalui post_id (kode 100, subkode 33). Percobaan hapus lain pada Fanpage ini dihentikan.");
+          return;
+        }
         const codes = [result.code && `kode ${result.code}`, result.subcode && `subkode ${result.subcode}`]
           .filter(Boolean).join(", ");
         setMessage(`Permintaan gagal: ${result.error ?? "Kesalahan tidak diketahui"}${codes ? ` (${codes})` : ""}`);
@@ -83,7 +89,7 @@ export default function Home() {
         <h2>1. Hubungkan akun pengelola</h2>
         <label htmlFor="account-token">Access token akun Facebook</label>
         <input id="account-token" type="password" autoComplete="off" value={accountToken}
-          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); }}
+          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); setBlockedDeletePages([]); }}
           placeholder="Tempel token akun pengelola Fanpage" />
         <button disabled={busy || accountToken.trim().length < 10} onClick={() => void run("pages")}>Tampilkan Fanpage</button>
       </section>
@@ -105,6 +111,8 @@ export default function Home() {
       {tested && <section className="card">
         <h2>Hasil pemeriksaan</h2>
         <p>Meta mengembalikan {scanned} Story: {Object.entries(statusCounts).map(([status, count]) => `${status} ${count}`).join(", ") || "tanpa data"}. Story arsip yang bisa dipilih: {stories.length}.</p>
+        {selectedPage && blockedDeletePages.includes(selectedPage.id) &&
+          <p className="result">Hasil untuk laporan: pembacaan Story arsip BERHASIL; penghapusan melalui Graph API dengan post_id DITOLAK (100/33). Fitur hapus massal belum dapat dijalankan dengan metode ini.</p>}
         {nextStoryCursor && <button className="secondary" disabled={busy} onClick={() => void run("list", undefined, nextStoryCursor)}>Periksa halaman Story berikutnya</button>}
       </section>}
       {tested && stories.length > 0 && (
@@ -118,7 +126,7 @@ export default function Home() {
                 <span>{story.creation_time ? new Date(story.creation_time * 1000).toLocaleString("id-ID") : "Tanggal tidak tersedia"}</span>
                 {story.url && <a href={story.url} target="_blank" rel="noopener noreferrer">Lihat Story di Facebook</a>}
               </div>
-              <button className="danger" disabled={busy} onClick={() => deleteOne(story)}>Uji hapus ini</button>
+              <button className="danger" disabled={busy || blockedDeletePages.includes(selectedId)} onClick={() => deleteOne(story)}>Uji hapus ini</button>
             </li>
           ))}</ul>
         </section>
