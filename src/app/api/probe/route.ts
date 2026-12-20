@@ -58,14 +58,14 @@ export async function POST(request: Request) {
       return reply({ pages, after: result.payload?.paging?.next ? result.payload.paging.cursors?.after ?? null : null });
     }
 
-    if (action !== "list" && action !== "delete" && action !== "inspect") return reply({ error: "Aksi tidak valid." }, 400);
+    if (action !== "list" && action !== "inspect" && action !== "deleteMedia") return reply({ error: "Aksi tidak valid." }, 400);
     if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId)) {
       return reply({ error: "Pilih Fanpage dari daftar terlebih dahulu." }, 400);
     }
     if (after !== undefined && (typeof after !== "string" || after.length > 1024)) {
       return reply({ error: "Penanda hasil berikutnya tidak valid." }, 400);
     }
-    const params = new URLSearchParams({ status: "PUBLISHED,ARCHIVED", limit: "25" });
+    const params = new URLSearchParams({ status: "PUBLISHED,ARCHIVED", limit: "25", fields: "post_id,status,creation_time,media_type,media_id,url" });
     if (typeof after === "string") params.set("after", after);
     const listing = await graph(`${pageId}/stories?${params.toString()}`, token);
     if (listing.error) return graphError(listing.error, token);
@@ -92,23 +92,40 @@ export async function POST(request: Request) {
     }
     const selected = stories.find((story) => story.post_id === postId);
     if (!selected) return reply({ error: "Story tidak ditemukan pada halaman hasil ini." }, 400);
-    if (action === "inspect") {
+    if (action === "inspect" || action === "deleteMedia") {
+      const mediaType = selected.media_type?.toLowerCase();
+      if (mediaType !== "photo" && mediaType !== "video") {
+        return reply({ mediaReadable: false, reason: "Jenis media Story tidak dikenali; penghapusan tidak tersedia." });
+      }
       if (typeof selected.media_id !== "string" || !/^\d{1,30}$/.test(selected.media_id)) {
         return reply({ mediaReadable: false, reason: "Meta tidak mengembalikan media_id yang valid untuk Story ini." });
       }
-      const fields = selected.media_type?.toLowerCase() === "photo" ? "id,can_delete" : "id";
+      const fields = mediaType === "photo" ? "id,can_delete" : "id";
       const media = await graph(`${selected.media_id}?fields=${fields}`, token);
       if (media.error) return reply({
         mediaReadable: false,
         reason: (media.error.message ?? "Meta menolak pembacaan media.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"),
         code: media.error.code, subcode: media.error.error_subcode,
       });
+      if (media.payload?.id !== selected.media_id) {
+        return reply({ error: "ID media tidak cocok dengan Story; penghapusan dibatalkan." }, 409);
+      }
+      if (action === "deleteMedia") {
+        if (mediaType === "photo" && media.payload.can_delete !== true) {
+          return reply({ error: "Meta tidak mengonfirmasi foto ini dapat dihapus." }, 409);
+        }
+        const deletion = await graph(selected.media_id, token, "DELETE");
+        if (deletion.error) return graphError(deletion.error, token);
+        if (deletion.payload?.success !== true) return reply({ error: "Meta tidak mengonfirmasi penghapusan media." }, 502);
+        const verification = await graph(`${pageId}/stories?${params.toString()}`, token);
+        const stillListed = verification.error ? null
+          : ((verification.payload?.data ?? []) as Story[]).some((story) => story.post_id === postId);
+        return reply({ mediaDeleted: true, storyStillListed: stillListed });
+      }
       return reply({ mediaReadable: true, mediaId: media.payload?.id ?? selected.media_id,
         mediaType: selected.media_type ?? "tidak diketahui", canDelete: media.payload?.can_delete ?? null });
     }
-    const deletion = await graph(postId, token, "DELETE");
-    if (deletion.error) return graphError(deletion.error, token);
-    return reply({ success: deletion.payload?.success === true });
+    return reply({ error: "Aksi tidak valid." }, 400);
   } catch {
     return reply({ error: "Permintaan gagal atau Meta tidak merespons tepat waktu." }, 502);
   }

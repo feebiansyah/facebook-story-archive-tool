@@ -1,8 +1,8 @@
 # Facebook Story Archive Tool
 
-Uji kelayakan kecil: masukkan token akun pengelola, pilih Fanpage dari daftar, lalu periksa Story per halaman (hingga 25 hasil per permintaan). Jika Anda memilihnya, coba menghapus **satu** Story yang memang boleh dihapus. Belum ada penghapusan massal.
+Uji kelayakan API untuk membaca Story arsip dan menguji penghapusan **satu media** dari Fanpage. Belum ada fitur hapus massal karena hubungan antara penghapusan media dan hilangnya Story arsip harus dibuktikan terlebih dahulu.
 
-## Jalankan di komputer sendiri
+## Jalankan
 
 Butuh Node.js 20.9 atau lebih baru. Di folder proyek:
 
@@ -11,18 +11,14 @@ npm install
 npm run dev
 ```
 
-Buka http://localhost:3000. Masukkan **User access token** dari akun Facebook pengelola yang memiliki izin `pages_show_list`, lalu klik **Tampilkan Fanpage**. Daftar diambil melalui `/me/accounts`; jika ada lebih dari 100, gunakan **Muat Fanpage berikutnya**. Pilih salah satu Fanpage dari daftar. Aplikasi memakai Page token yang diberikan oleh Meta untuk Fanpage tersebut secara otomatis. Arsip Story harus aktif pada Fanpage.
+Buka http://localhost:3000. Masukkan User access token akun pengelola yang memiliki izin `pages_show_list`, lalu klik **Tampilkan Fanpage**. Aplikasi mengambil Page access token melalui `/me/accounts`. Pilih Fanpage dan tekan **Periksa arsip Fanpage**. Bila masih ada halaman hasil berikutnya, gunakan tombol lanjut.
 
-Tekan **Periksa arsip Fanpage**. Hasil menunjukkan jumlah Story yang dikembalikan Meta serta statusnya. Jika ada halaman selanjutnya, klik **Periksa halaman Story berikutnya**; hasil awal yang kosong belum membuktikan seluruh arsip kosong. Jika terlihat Story dan Anda mendapat izin untuk menghapusnya, tekan **Uji hapus ini** pada satu Story yang aman dihapus, lalu ketik `HAPUS`. Meta dapat menolak operasi DELETE meskipun pembacaan berhasil. Catat pesan dan kode kesalahannya sebagai hasil uji; jangan sertakan token dalam laporan.
+Pada satu Story arsip yang memang boleh dihapus permanen:
 
-Jika DELETE `post_id` ditolak, tombol **Periksa media** membaca `media_id` terkait tanpa menghapus apa pun. Hasil ini hanya menguji apakah objek foto/video dapat diakses; tidak berarti menghapus media akan otomatis menghapus Story arsip. Jangan mencoba DELETE media tanpa memastikan dampaknya.
+1. Tekan **Periksa media**. Ini hanya GET pada `media_id` Story; belum menghapus apa pun.
+2. Jika media terbaca dan tombol **Uji hapus media ini** tersedia, pilih hanya satu Story percobaan. Media bisa dipakai oleh konten lain. Ketik `HAPUS MEDIA` saat diminta. Aplikasi melakukan `DELETE /{media_id}` sekali dengan Page token, kemudian membaca ulang daftar Story.
+3. Periksa Story yang sama di **Meta Business Suite → Konten → Cerita → Diarsipkan**. Hanya jika Story benar-benar hilang dan tidak ada dampak lain, jalur API ini layak dijadikan dasar desain hapus massal. Catat hasilnya tanpa membagikan token.
 
-Token akun dan Page token hasil `/me/accounts` hanya berada di memori halaman dan dikirim ke endpoint server lokal saat tombol ditekan. Token tidak disimpan ke file atau database dan tidak sengaja dicetak ke log. Server meneruskan token ke Meta melalui header Authorization. Jalankan hanya secara lokal; jangan memasukkan token pada deployment publik tanpa autentikasi. Jangan commit token, app secret, atau file `.env` ke GitHub.
+Percobaan sebelumnya pada `DELETE /{post_id}` ditolak Meta dengan kode 100/subkode 33. Repo lama `fb-page-cleaner` dan `fanpage-cleaner` bekerja untuk Page Post biasa; metode itu tidak membuktikan Story arsip dapat dihapus. Meta mendokumentasikan operasi DELETE untuk objek foto/video, tetapi belum ada jaminan bahwa penghapusan media Story juga menghapus entri arsipnya.
 
-## Makna hasil
-
-- GET berhasil dan ada Story `ARCHIVED`: pembacaan arsip terbukti untuk Fanpage tersebut.
-- DELETE mengembalikan `success: true`: penghapusan satu Story terbukti untuk Fanpage dan akses tersebut; selanjutnya baru desain penghapusan massal dengan konfirmasi dan laporan.
-- Meta menolak DELETE: catat kode/error; jangan menjanjikan penghapusan massal sebelum penyebabnya dipastikan.
-- Jika DELETE terhadap `post_id` menghasilkan kode 100/subkode 33, aplikasi menonaktifkan uji hapus lain pada Fanpage tersebut selama sesi ini. Ini membuktikan metode tersebut ditolak untuk akses yang diuji, bukan membuktikan semua kemungkinan integrasi Meta mustahil.
-- Daftar kosong: belum membuktikan bahwa endpoint tidak didukung; periksa arsip Fanpage dan hak akses.
+Token akun dan Page token hanya ada di memori halaman, dikirim ke endpoint server lokal saat tombol ditekan, dan tidak disimpan ke file atau database. Jalankan secara lokal. Jangan commit token atau file `.env` ke GitHub, dan jangan masukkan token pada deployment publik tanpa autentikasi.

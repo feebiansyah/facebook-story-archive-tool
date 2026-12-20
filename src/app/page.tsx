@@ -4,7 +4,7 @@ import { useState } from "react";
 
 type Page = { id: string; name: string; access_token: string };
 type Story = { post_id: string; status: string; creation_time?: number; media_type?: string; media_id?: string; url?: string; scanAfter?: string | null };
-type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; scanned?: number; statuses?: Record<string, number>; success?: boolean; mediaReadable?: boolean; mediaId?: string; mediaType?: string; canDelete?: boolean | null; reason?: string; error?: string; code?: number; subcode?: number };
+type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; scanned?: number; statuses?: Record<string, number>; success?: boolean; mediaReadable?: boolean; mediaId?: string; mediaType?: string; canDelete?: boolean | null; mediaDeleted?: boolean; storyStillListed?: boolean | null; reason?: string; error?: string; code?: number; subcode?: number };
 
 export default function Home() {
   const [accountToken, setAccountToken] = useState("");
@@ -16,12 +16,12 @@ export default function Home() {
   const [scanned, setScanned] = useState(0);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [tested, setTested] = useState(false);
-  const [blockedDeletePages, setBlockedDeletePages] = useState<string[]>([]);
+  const [inspectedMedia, setInspectedMedia] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const selectedPage = pages.find((page) => page.id === selectedId);
 
-  async function run(action: "pages" | "list" | "inspect" | "delete", postId?: string, after?: string) {
+  async function run(action: "pages" | "list" | "inspect" | "deleteMedia", postId?: string, after?: string) {
     setBusy(true);
     setMessage("");
     try {
@@ -34,11 +34,6 @@ export default function Home() {
       });
       const result = (await response.json()) as Result;
       if (!response.ok) {
-        if (action === "delete" && result.code === 100 && result.subcode === 33 && selectedPage) {
-          setBlockedDeletePages((current) => current.includes(selectedPage.id) ? current : [...current, selectedPage.id]);
-          setMessage("KESIMPULAN UJI: Arsip berhasil dibaca, tetapi Meta menolak penghapusan Story melalui post_id (kode 100, subkode 33). Percobaan hapus lain pada Fanpage ini dihentikan.");
-          return;
-        }
         const codes = [result.code && `kode ${result.code}`, result.subcode && `subkode ${result.subcode}`]
           .filter(Boolean).join(", ");
         setMessage(`Permintaan gagal: ${result.error ?? "Kesalahan tidak diketahui"}${codes ? ` (${codes})` : ""}`);
@@ -63,14 +58,22 @@ export default function Home() {
             ? `Belum ada Story arsip pada ${result.scanned ?? 0} hasil ini. Masih ada halaman berikutnya; lanjutkan pencarian.`
             : "Tidak ada Story arsip yang dikembalikan Meta pada hasil yang diperiksa. Periksa apakah arsip Fanpage aktif.");
       } else if (action === "inspect") {
+        if (result.mediaReadable && postId && result.mediaId &&
+          (result.mediaType?.toLowerCase() === "video" || result.canDelete === true)) {
+          setInspectedMedia((current) => ({ ...current, [postId]: result.mediaId! }));
+        }
         setMessage(result.mediaReadable
           ? `Media ${result.mediaType ?? "Story"} dengan ID ${result.mediaId} bisa dibaca lewat API.${result.canDelete === true ? " Meta menandai foto ini bisa dihapus, tetapi belum membuktikan Story arsip ikut terhapus." : " Ini belum membuktikan media atau Story dapat dihapus."}`
           : `Media Story ini belum dapat dibaca lewat API: ${result.reason ?? "tidak ada informasi"}${result.code ? ` (kode ${result.code})` : ""}.`);
-      } else if (result.success) {
-        setStories((current) => current.filter((story) => story.post_id !== postId));
-        setMessage(`Meta mengembalikan success: true untuk Story ${postId}. Penghapusan satu Story terbukti berhasil.`);
-      } else {
-        setMessage("Meta tidak mengonfirmasi penghapusan Story ini.");
+      } else if (action === "deleteMedia") {
+        setInspectedMedia((current) => { const next = { ...current }; if (postId) delete next[postId]; return next; });
+        if (result.mediaDeleted) {
+          setMessage(result.storyStillListed === true
+            ? `Media berhasil dihapus menurut Meta, tetapi Story ${postId} masih terdaftar. Jangan lanjutkan penghapusan lain; periksa arsip di Meta Business Suite.`
+            : `Meta mengonfirmasi media Story ${postId} terhapus. ${result.storyStillListed === false ? "Story tidak muncul pada halaman API yang dicek ulang." : "Pemeriksaan ulang daftar gagal."} Pastikan Story hilang di Meta Business Suite sebelum mencoba Story lain.`);
+        } else {
+          setMessage("Meta tidak mengonfirmasi penghapusan media. Jangan lanjutkan penghapusan lain.");
+        }
       }
     } catch {
       setMessage("Gagal menghubungi server lokal. Periksa terminal dan koneksi internet.");
@@ -79,9 +82,13 @@ export default function Home() {
     }
   }
 
-  function deleteOne(story: Story) {
-    const answer = window.prompt(`Story ${story.post_id} akan dihapus PERMANEN dari ${selectedPage?.name}.\n\nKetik HAPUS untuk menguji satu Story ini:`);
-    if (answer === "HAPUS") void run("delete", story.post_id, story.scanAfter ?? undefined);
+  function deleteOneMedia(story: Story) {
+    const mediaId = inspectedMedia[story.post_id];
+    if (!mediaId || mediaId !== story.media_id) return;
+    const answer = window.prompt(
+      `UJI API SATU MEDIA. Story ${story.post_id} memakai media ${mediaId}. Penghapusan media dapat memengaruhi penggunaan lain dan tidak dijamin menghapus arsip Story.\n\nPastikan ini konten yang boleh dihapus permanen. Ketik HAPUS MEDIA untuk melanjutkan:`
+    );
+    if (answer === "HAPUS MEDIA") void run("deleteMedia", story.post_id, story.scanAfter ?? undefined);
   }
 
   return (
@@ -93,7 +100,7 @@ export default function Home() {
         <h2>1. Hubungkan akun pengelola</h2>
         <label htmlFor="account-token">Access token akun Facebook</label>
         <input id="account-token" type="password" autoComplete="off" value={accountToken}
-          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); setBlockedDeletePages([]); }}
+          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); setInspectedMedia({}); }}
           placeholder="Tempel token akun pengelola Fanpage" />
         <button disabled={busy || accountToken.trim().length < 10} onClick={() => void run("pages")}>Tampilkan Fanpage</button>
       </section>
@@ -102,7 +109,7 @@ export default function Home() {
           <h2>2. Pilih Fanpage</h2>
           <label htmlFor="page-select">Fanpage ({pages.length} dimuat)</label>
           <select id="page-select" value={selectedId} onChange={(event) => {
-            setSelectedId(event.target.value); setStories([]); setTested(false); setMessage(""); setNextStoryCursor(null); setScanned(0); setStatusCounts({});
+            setSelectedId(event.target.value); setStories([]); setTested(false); setMessage(""); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); setInspectedMedia({});
           }}>
             <option value="">-- Pilih Fanpage --</option>
             {pages.map((page) => <option key={page.id} value={page.id}>{page.name} ({page.id})</option>)}
@@ -115,14 +122,12 @@ export default function Home() {
       {tested && <section className="card">
         <h2>Hasil pemeriksaan</h2>
         <p>Meta mengembalikan {scanned} Story: {Object.entries(statusCounts).map(([status, count]) => `${status} ${count}`).join(", ") || "tanpa data"}. Story arsip yang bisa dipilih: {stories.length}.</p>
-        {selectedPage && blockedDeletePages.includes(selectedPage.id) &&
-          <p className="result">Hasil untuk laporan: pembacaan Story arsip BERHASIL; penghapusan melalui Graph API dengan post_id DITOLAK (100/33). Fitur hapus massal belum dapat dijalankan dengan metode ini.</p>}
         {nextStoryCursor && <button className="secondary" disabled={busy} onClick={() => void run("list", undefined, nextStoryCursor)}>Periksa halaman Story berikutnya</button>}
       </section>}
       {tested && stories.length > 0 && (
         <section className="card">
-          <h2>3. Uji hapus satu Story (opsional)</h2>
-          <p className="note">Pilih hanya Story yang memang boleh dihapus. Penghapusan bersifat permanen.</p>
+          <h2>3. Periksa jalur media (opsional)</h2>
+          <p className="note">Periksa media Story dahulu. Uji hapus media hanya untuk satu konten yang memang boleh dihapus permanen; penghapusan media belum terbukti menghapus arsip Story.</p>
           <ul className="stories">{stories.map((story) => (
             <li key={story.post_id}>
               <div>
@@ -132,7 +137,8 @@ export default function Home() {
               </div>
               <div className="actions">
                 <button className="secondary" disabled={busy} onClick={() => void run("inspect", story.post_id, story.scanAfter ?? undefined)}>Periksa media</button>
-                <button className="danger" disabled={busy || blockedDeletePages.includes(selectedId)} onClick={() => deleteOne(story)}>Uji hapus ini</button>
+                {inspectedMedia[story.post_id] === story.media_id &&
+                  <button className="danger" disabled={busy} onClick={() => deleteOneMedia(story)}>Uji hapus media ini</button>}
               </div>
             </li>
           ))}</ul>
