@@ -60,19 +60,34 @@ export async function POST(request: Request) {
     if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId)) {
       return reply({ error: "Pilih Fanpage dari daftar terlebih dahulu." }, 400);
     }
-    const listing = await graph(`${pageId}/stories?status=ARCHIVED&limit=5`, token);
+    if (after !== undefined && (typeof after !== "string" || after.length > 1024)) {
+      return reply({ error: "Penanda hasil berikutnya tidak valid." }, 400);
+    }
+    const params = new URLSearchParams({ status: "PUBLISHED,ARCHIVED", limit: "25" });
+    if (typeof after === "string") params.set("after", after);
+    const listing = await graph(`${pageId}/stories?${params.toString()}`, token);
     if (listing.error) return graphError(listing.error, token);
-    const stories = ((listing.payload?.data ?? []) as Story[]).filter(
+    const rawStories = (listing.payload?.data ?? []) as Story[];
+    const stories = rawStories.filter(
       (story): story is Story & { post_id: string; status: string } =>
         typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
         && story.status === "ARCHIVED"
     );
-    if (action === "list") return reply({ stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
-      ({ post_id, status, creation_time, media_type, url })) });
+    if (action === "list") return reply({
+      stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
+        ({ post_id, status, creation_time, media_type, url, scanAfter: after ?? null })),
+      scanned: rawStories.length,
+      statuses: rawStories.reduce<Record<string, number>>((counts, story) => {
+        const status = typeof story.status === "string" ? story.status : "TANPA_STATUS";
+        counts[status] = (counts[status] ?? 0) + 1;
+        return counts;
+      }, {}),
+      after: listing.payload?.paging?.next ? listing.payload.paging.cursors?.after ?? null : null,
+    });
 
     if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId)
       || !stories.some((story) => story.post_id === postId)) {
-      return reply({ error: "Story tidak ditemukan dalam lima Story arsip terbaru. Periksa lagi sebelum menghapus." }, 400);
+      return reply({ error: "Story tidak ditemukan pada halaman hasil ini. Periksa ulang sebelum menghapus." }, 400);
     }
     const deletion = await graph(postId, token, "DELETE");
     if (deletion.error) return graphError(deletion.error, token);

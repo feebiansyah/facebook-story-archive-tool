@@ -3,15 +3,18 @@
 import { useState } from "react";
 
 type Page = { id: string; name: string; access_token: string };
-type Story = { post_id: string; status: string; creation_time?: number; media_type?: string; url?: string };
-type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; success?: boolean; error?: string; code?: number; subcode?: number };
+type Story = { post_id: string; status: string; creation_time?: number; media_type?: string; url?: string; scanAfter?: string | null };
+type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; scanned?: number; statuses?: Record<string, number>; success?: boolean; error?: string; code?: number; subcode?: number };
 
 export default function Home() {
   const [accountToken, setAccountToken] = useState("");
   const [pages, setPages] = useState<Page[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [nextStoryCursor, setNextStoryCursor] = useState<string | null>(null);
   const [stories, setStories] = useState<Story[]>([]);
+  const [scanned, setScanned] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [tested, setTested] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,10 +43,19 @@ export default function Home() {
           : "Belum ada Fanpage pada hasil ini. Periksa izin pages_show_list pada token akun.");
       } else if (action === "list") {
         setTested(true);
-        setStories(result.stories ?? []);
+        setStories((current) => after ? [...current, ...(result.stories ?? []).filter((item) => !current.some((s) => s.post_id === item.post_id))] : (result.stories ?? []));
+        setScanned((current) => (after ? current : 0) + (result.scanned ?? 0));
+        setStatusCounts((current) => {
+          const next = after ? { ...current } : {} as Record<string, number>;
+          for (const [status, count] of Object.entries(result.statuses ?? {})) next[status] = (next[status] ?? 0) + count;
+          return next;
+        });
+        setNextStoryCursor(result.after ?? null);
         setMessage(result.stories?.length
-          ? `${result.stories.length} Story arsip ditemukan pada Fanpage ${selectedPage?.name}.`
-          : "Permintaan berhasil, tetapi lima hasil pertama tidak memuat Story arsip. Periksa pengaturan arsip Fanpage.");
+          ? `${result.stories.length} Story arsip ditemukan pada halaman hasil ini.`
+          : result.after
+            ? `Belum ada Story arsip pada ${result.scanned ?? 0} hasil ini. Masih ada halaman berikutnya; lanjutkan pencarian.`
+            : "Tidak ada Story arsip yang dikembalikan Meta pada hasil yang diperiksa. Periksa apakah arsip Fanpage aktif.");
       } else if (result.success) {
         setStories((current) => current.filter((story) => story.post_id !== postId));
         setMessage(`Meta mengembalikan success: true untuk Story ${postId}. Penghapusan satu Story terbukti berhasil.`);
@@ -59,7 +71,7 @@ export default function Home() {
 
   function deleteOne(story: Story) {
     const answer = window.prompt(`Story ${story.post_id} akan dihapus PERMANEN dari ${selectedPage?.name}.\n\nKetik HAPUS untuk menguji satu Story ini:`);
-    if (answer === "HAPUS") void run("delete", story.post_id);
+    if (answer === "HAPUS") void run("delete", story.post_id, story.scanAfter ?? undefined);
   }
 
   return (
@@ -71,7 +83,7 @@ export default function Home() {
         <h2>1. Hubungkan akun pengelola</h2>
         <label htmlFor="account-token">Access token akun Facebook</label>
         <input id="account-token" type="password" autoComplete="off" value={accountToken}
-          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); }}
+          onChange={(event) => { setAccountToken(event.target.value); setPages([]); setSelectedId(""); setStories([]); setTested(false); setNextCursor(null); setNextStoryCursor(null); setScanned(0); setStatusCounts({}); }}
           placeholder="Tempel token akun pengelola Fanpage" />
         <button disabled={busy || accountToken.trim().length < 10} onClick={() => void run("pages")}>Tampilkan Fanpage</button>
       </section>
@@ -80,16 +92,21 @@ export default function Home() {
           <h2>2. Pilih Fanpage</h2>
           <label htmlFor="page-select">Fanpage ({pages.length} dimuat)</label>
           <select id="page-select" value={selectedId} onChange={(event) => {
-            setSelectedId(event.target.value); setStories([]); setTested(false); setMessage("");
+            setSelectedId(event.target.value); setStories([]); setTested(false); setMessage(""); setNextStoryCursor(null); setScanned(0); setStatusCounts({});
           }}>
             <option value="">-- Pilih Fanpage --</option>
             {pages.map((page) => <option key={page.id} value={page.id}>{page.name} ({page.id})</option>)}
           </select>
           {nextCursor && <button className="secondary" disabled={busy} onClick={() => void run("pages", undefined, nextCursor)}>Muat Fanpage berikutnya</button>}
-          <button disabled={busy || !selectedPage} onClick={() => void run("list")}>Cek maksimal 5 Story arsip</button>
+          <button disabled={busy || !selectedPage} onClick={() => void run("list")}>Periksa arsip Fanpage</button>
         </section>
       )}
       {message && <p className="result" role="status">{message}</p>}
+      {tested && <section className="card">
+        <h2>Hasil pemeriksaan</h2>
+        <p>Meta mengembalikan {scanned} Story: {Object.entries(statusCounts).map(([status, count]) => `${status} ${count}`).join(", ") || "tanpa data"}. Story arsip yang bisa dipilih: {stories.length}.</p>
+        {nextStoryCursor && <button className="secondary" disabled={busy} onClick={() => void run("list", undefined, nextStoryCursor)}>Periksa halaman Story berikutnya</button>}
+      </section>}
       {tested && stories.length > 0 && (
         <section className="card">
           <h2>3. Uji hapus satu Story (opsional)</h2>
