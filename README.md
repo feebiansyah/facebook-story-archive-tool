@@ -15,9 +15,9 @@ Buka http://localhost:3000. Masukkan User access token akun pengelola yang memil
 
 Pada satu Story arsip yang memang boleh dihapus permanen:
 
-1. Tekan **Periksa media**. Ini hanya GET pada `media_id` Story; belum menghapus apa pun.
+1. Tekan **Periksa media**. Ini hanya GET pada `media_id` Story; belum menghapus apa pun. Jika Meta menyediakan gambar media, pratinjau muncul di samping tanggal dan tautan Story.
 2. Jika media terbaca dan tombol **Uji hapus media ini** tersedia, pilih hanya satu Story percobaan. Media bisa dipakai oleh konten lain. Ketik `HAPUS MEDIA` saat diminta. Aplikasi melakukan `DELETE /{media_id}` sekali dengan Page token, kemudian membaca ulang daftar Story.
-3. Periksa Story yang sama di **Meta Business Suite → Konten → Cerita → Diarsipkan**. Hanya jika Story benar-benar hilang dan tidak ada dampak lain, jalur API ini layak dijadikan dasar desain hapus massal. Catat hasilnya tanpa membagikan token.
+3. Kotak **Story yang terakhir diuji** tetap menampilkan pratinjau, tanggal, ID, dan tautan setelah penghapusan selama halaman belum ditutup. Cocokkan gambar serta tanggalnya di **Meta Business Suite → Konten → Cerita → Diarsipkan**. Hanya jika Story benar-benar hilang dan tidak ada dampak lain, jalur API ini layak dijadikan dasar desain hapus massal. Catat hasilnya tanpa membagikan token.
 
 Percobaan sebelumnya pada `DELETE /{post_id}` ditolak Meta dengan kode 100/subkode 33. Repo lama `fb-page-cleaner` dan `fanpage-cleaner` bekerja untuk Page Post biasa; metode itu tidak membuktikan Story arsip dapat dihapus. Meta mendokumentasikan operasi DELETE untuk objek foto/video, tetapi belum ada jaminan bahwa penghapusan media Story juga menghapus entri arsipnya.
 

@@ -7,6 +7,8 @@ type Page = { id?: string; name?: string; access_token?: string };
 type GraphResponse = {
   id?: string;
   can_delete?: boolean;
+  picture?: string;
+  images?: { source?: string }[];
   data?: Story[] | Page[];
   paging?: { next?: string; cursors?: { after?: string } };
   success?: boolean;
@@ -122,8 +124,12 @@ export async function POST(request: Request) {
           : ((verification.payload?.data ?? []) as Story[]).some((story) => story.post_id === postId);
         return reply({ mediaDeleted: true, storyStillListed: stillListed });
       }
+      // The image request is optional; an unavailable thumbnail must not disable the existing probe.
+      const preview = await graph(`${selected.media_id}?fields=${mediaType === "photo" ? "id,images" : "id,picture"}`, token);
+      const candidate = mediaType === "photo" ? preview.payload?.images?.[0]?.source : preview.payload?.picture;
+      const previewUrl = typeof candidate === "string" && /^https:\/\//i.test(candidate) ? candidate : null;
       return reply({ mediaReadable: true, mediaId: media.payload?.id ?? selected.media_id,
-        mediaType: selected.media_type ?? "tidak diketahui", canDelete: media.payload?.can_delete ?? null });
+        mediaType: selected.media_type ?? "tidak diketahui", canDelete: media.payload?.can_delete ?? null, previewUrl });
     }
     return reply({ error: "Aksi tidak valid." }, 400);
   } catch {
