@@ -3,7 +3,13 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 type Story = { post_id?: string; status?: string; creation_time?: number; media_type?: string; url?: string };
-type GraphResponse = { data?: Story[]; success?: boolean; error?: { message?: string; code?: number; error_subcode?: number } };
+type Page = { id?: string; name?: string; access_token?: string };
+type GraphResponse = {
+  data?: Story[] | Page[];
+  paging?: { next?: string; cursors?: { after?: string } };
+  success?: boolean;
+  error?: { message?: string; code?: number; error_subcode?: number };
+};
 
 function reply(data: object, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -18,37 +24,60 @@ async function graph(path: string, token: string, method: "GET" | "DELETE" = "GE
   return { payload };
 }
 
-export async function POST(request: Request) {
-  try {
-    if (Number(request.headers.get("content-length")) > 8192) return reply({ error: "Permintaan terlalu besar." }, 413);
-    const body = (await request.json()) as Record<string, unknown>;
-    const { action, pageId, pageToken, postId } = body;
-    if ((action !== "list" && action !== "delete") || typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId)
-      || typeof pageToken !== "string" || pageToken.length < 10 || pageToken.length > 4096) {
-      return reply({ error: "Page ID, Page token, atau aksi tidak valid." }, 400);
-    }
-    const listing = await graph(`${pageId}/stories?status=ARCHIVED&limit=5`, pageToken);
-    if (listing.error) return graphError(listing.error, pageToken);
-    const stories = (listing.payload?.data ?? []).filter(
-      (story): story is Story & { post_id: string; status: string } =>
-        typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id) && story.status === "ARCHIVED"
-    );
-    if (action === "list") return reply({ stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
-      ({ post_id, status, creation_time, media_type, url })) });
-    if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId) || !stories.some((story) => story.post_id === postId)) {
-      return reply({ error: "Story tidak ditemukan dalam lima Story arsip terbaru. Periksa lagi sebelum menghapus." }, 400);
-    }
-    const deletion = await graph(postId, pageToken, "DELETE");
-    if (deletion.error) return graphError(deletion.error, pageToken);
-    return reply({ success: deletion.payload?.success === true });
-  } catch {
-    return reply({ error: "Permintaan gagal atau Meta tidak merespons tepat waktu." }, 502);
-  }
-}
-
 function graphError(error: NonNullable<GraphResponse["error"]>, token: string) {
   return reply({
     error: (error.message ?? "Meta menolak permintaan.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"),
     code: error.code, subcode: error.error_subcode,
   }, 502);
+}
+
+export async function POST(request: Request) {
+  try {
+    if (Number(request.headers.get("content-length")) > 8192) return reply({ error: "Permintaan terlalu besar." }, 413);
+    const body = (await request.json()) as Record<string, unknown>;
+    const { action, token, pageId, postId, after } = body;
+    if (typeof token !== "string" || token.length < 10 || token.length > 4096) {
+      return reply({ error: "Masukkan access token yang valid." }, 400);
+    }
+
+    if (action === "pages") {
+      if (after !== undefined && (typeof after !== "string" || after.length > 1024)) {
+        return reply({ error: "Penanda halaman berikutnya tidak valid." }, 400);
+      }
+      const params = new URLSearchParams({ fields: "id,name,access_token", limit: "100" });
+      if (typeof after === "string") params.set("after", after);
+      const result = await graph(`me/accounts?${params.toString()}`, token);
+      if (result.error) return graphError(result.error, token);
+      const pages = ((result.payload?.data ?? []) as Page[])
+        .filter((page): page is Page & { id: string; name: string; access_token: string } =>
+          typeof page.id === "string" && /^\d{1,25}$/.test(page.id) && typeof page.name === "string"
+          && typeof page.access_token === "string" && page.access_token.length > 0)
+        .map(({ id, name, access_token }) => ({ id, name, access_token }));
+      return reply({ pages, after: result.payload?.paging?.next ? result.payload.paging.cursors?.after ?? null : null });
+    }
+
+    if (action !== "list" && action !== "delete") return reply({ error: "Aksi tidak valid." }, 400);
+    if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId)) {
+      return reply({ error: "Pilih Fanpage dari daftar terlebih dahulu." }, 400);
+    }
+    const listing = await graph(`${pageId}/stories?status=ARCHIVED&limit=5`, token);
+    if (listing.error) return graphError(listing.error, token);
+    const stories = ((listing.payload?.data ?? []) as Story[]).filter(
+      (story): story is Story & { post_id: string; status: string } =>
+        typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
+        && story.status === "ARCHIVED"
+    );
+    if (action === "list") return reply({ stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
+      ({ post_id, status, creation_time, media_type, url })) });
+
+    if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId)
+      || !stories.some((story) => story.post_id === postId)) {
+      return reply({ error: "Story tidak ditemukan dalam lima Story arsip terbaru. Periksa lagi sebelum menghapus." }, 400);
+    }
+    const deletion = await graph(postId, token, "DELETE");
+    if (deletion.error) return graphError(deletion.error, token);
+    return reply({ success: deletion.payload?.success === true });
+  } catch {
+    return reply({ error: "Permintaan gagal atau Meta tidak merespons tepat waktu." }, 502);
+  }
 }

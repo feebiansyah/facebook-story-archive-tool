@@ -9,10 +9,11 @@ p, li { line-height: 1.65; }
 .card h2 { margin-top: 0; font-size: 20px; }
 .note { color: #526078; font-size: 14px; }
 label { display: block; margin: 20px 0 7px; font-weight: 700; }
-input { display: block; width: 100%; border: 1px solid #b9c3d3; border-radius: 8px; padding: 12px; font: inherit; }
+input, select { display: block; width: 100%; border: 1px solid #b9c3d3; border-radius: 8px; padding: 12px; font: inherit; background: white; }
 button { background: #265ecb; color: #fff; border: 0; border-radius: 8px; padding: 12px 18px; margin-top: 20px; font: inherit; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .danger { background: #ad2d2d; margin: 0; white-space: nowrap; }
+.secondary { background: #e7efff; color: #265ecb; margin-right: 10px; }
 .result { padding: 15px 18px; border-radius: 8px; background: #e7efff; overflow-wrap: anywhere; }
 .stories { list-style: none; padding: 0; margin: 0; }
 .stories li { display: flex; justify-content: space-between; gap: 15px; align-items: center; border-top: 1px solid #e3e8f0; padding: 15px 0; }
