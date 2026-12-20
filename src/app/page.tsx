@@ -3,8 +3,8 @@
 import { useState } from "react";
 
 type Page = { id: string; name: string; access_token: string };
-type Story = { post_id: string; status: string; creation_time?: number; media_type?: string; url?: string; scanAfter?: string | null };
-type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; scanned?: number; statuses?: Record<string, number>; success?: boolean; error?: string; code?: number; subcode?: number };
+type Story = { post_id: string; status: string; creation_time?: number; media_type?: string; media_id?: string; url?: string; scanAfter?: string | null };
+type Result = { pages?: Page[]; after?: string | null; stories?: Story[]; scanned?: number; statuses?: Record<string, number>; success?: boolean; mediaReadable?: boolean; mediaId?: string; mediaType?: string; canDelete?: boolean | null; reason?: string; error?: string; code?: number; subcode?: number };
 
 export default function Home() {
   const [accountToken, setAccountToken] = useState("");
@@ -21,7 +21,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const selectedPage = pages.find((page) => page.id === selectedId);
 
-  async function run(action: "pages" | "list" | "delete", postId?: string, after?: string) {
+  async function run(action: "pages" | "list" | "inspect" | "delete", postId?: string, after?: string) {
     setBusy(true);
     setMessage("");
     try {
@@ -62,6 +62,10 @@ export default function Home() {
           : result.after
             ? `Belum ada Story arsip pada ${result.scanned ?? 0} hasil ini. Masih ada halaman berikutnya; lanjutkan pencarian.`
             : "Tidak ada Story arsip yang dikembalikan Meta pada hasil yang diperiksa. Periksa apakah arsip Fanpage aktif.");
+      } else if (action === "inspect") {
+        setMessage(result.mediaReadable
+          ? `Media ${result.mediaType ?? "Story"} dengan ID ${result.mediaId} bisa dibaca lewat API.${result.canDelete === true ? " Meta menandai foto ini bisa dihapus, tetapi belum membuktikan Story arsip ikut terhapus." : " Ini belum membuktikan media atau Story dapat dihapus."}`
+          : `Media Story ini belum dapat dibaca lewat API: ${result.reason ?? "tidak ada informasi"}${result.code ? ` (kode ${result.code})` : ""}.`);
       } else if (result.success) {
         setStories((current) => current.filter((story) => story.post_id !== postId));
         setMessage(`Meta mengembalikan success: true untuk Story ${postId}. Penghapusan satu Story terbukti berhasil.`);
@@ -126,7 +130,10 @@ export default function Home() {
                 <span>{story.creation_time ? new Date(story.creation_time * 1000).toLocaleString("id-ID") : "Tanggal tidak tersedia"}</span>
                 {story.url && <a href={story.url} target="_blank" rel="noopener noreferrer">Lihat Story di Facebook</a>}
               </div>
-              <button className="danger" disabled={busy || blockedDeletePages.includes(selectedId)} onClick={() => deleteOne(story)}>Uji hapus ini</button>
+              <div className="actions">
+                <button className="secondary" disabled={busy} onClick={() => void run("inspect", story.post_id, story.scanAfter ?? undefined)}>Periksa media</button>
+                <button className="danger" disabled={busy || blockedDeletePages.includes(selectedId)} onClick={() => deleteOne(story)}>Uji hapus ini</button>
+              </div>
             </li>
           ))}</ul>
         </section>

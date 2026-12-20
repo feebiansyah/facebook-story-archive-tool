@@ -15,6 +15,8 @@ Buka http://localhost:3000. Masukkan **User access token** dari akun Facebook pe
 
 Tekan **Periksa arsip Fanpage**. Hasil menunjukkan jumlah Story yang dikembalikan Meta serta statusnya. Jika ada halaman selanjutnya, klik **Periksa halaman Story berikutnya**; hasil awal yang kosong belum membuktikan seluruh arsip kosong. Jika terlihat Story dan Anda mendapat izin untuk menghapusnya, tekan **Uji hapus ini** pada satu Story yang aman dihapus, lalu ketik `HAPUS`. Meta dapat menolak operasi DELETE meskipun pembacaan berhasil. Catat pesan dan kode kesalahannya sebagai hasil uji; jangan sertakan token dalam laporan.
 
+Jika DELETE `post_id` ditolak, tombol **Periksa media** membaca `media_id` terkait tanpa menghapus apa pun. Hasil ini hanya menguji apakah objek foto/video dapat diakses; tidak berarti menghapus media akan otomatis menghapus Story arsip. Jangan mencoba DELETE media tanpa memastikan dampaknya.
+
 Token akun dan Page token hasil `/me/accounts` hanya berada di memori halaman dan dikirim ke endpoint server lokal saat tombol ditekan. Token tidak disimpan ke file atau database dan tidak sengaja dicetak ke log. Server meneruskan token ke Meta melalui header Authorization. Jalankan hanya secara lokal; jangan memasukkan token pada deployment publik tanpa autentikasi. Jangan commit token, app secret, atau file `.env` ke GitHub.
 
 ## Makna hasil

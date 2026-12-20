@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-type Story = { post_id?: string; status?: string; creation_time?: number; media_type?: string; url?: string };
+type Story = { post_id?: string; status?: string; creation_time?: number; media_type?: string; media_id?: string; url?: string };
 type Page = { id?: string; name?: string; access_token?: string };
 type GraphResponse = {
+  id?: string;
+  can_delete?: boolean;
   data?: Story[] | Page[];
   paging?: { next?: string; cursors?: { after?: string } };
   success?: boolean;
@@ -56,7 +58,7 @@ export async function POST(request: Request) {
       return reply({ pages, after: result.payload?.paging?.next ? result.payload.paging.cursors?.after ?? null : null });
     }
 
-    if (action !== "list" && action !== "delete") return reply({ error: "Aksi tidak valid." }, 400);
+    if (action !== "list" && action !== "delete" && action !== "inspect") return reply({ error: "Aksi tidak valid." }, 400);
     if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId)) {
       return reply({ error: "Pilih Fanpage dari daftar terlebih dahulu." }, 400);
     }
@@ -74,8 +76,8 @@ export async function POST(request: Request) {
         && typeof story.status === "string" && story.status.toUpperCase() === "ARCHIVED"
     );
     if (action === "list") return reply({
-      stories: stories.map(({ post_id, creation_time, media_type, url }) =>
-        ({ post_id, status: "ARCHIVED", creation_time, media_type, url, scanAfter: after ?? null })),
+      stories: stories.map(({ post_id, creation_time, media_type, media_id, url }) =>
+        ({ post_id, status: "ARCHIVED", creation_time, media_type, media_id, url, scanAfter: after ?? null })),
       scanned: rawStories.length,
       statuses: rawStories.reduce<Record<string, number>>((counts, story) => {
         const status = typeof story.status === "string" ? story.status : "TANPA_STATUS";
@@ -85,9 +87,24 @@ export async function POST(request: Request) {
       after: listing.payload?.paging?.next ? listing.payload.paging.cursors?.after ?? null : null,
     });
 
-    if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId)
-      || !stories.some((story) => story.post_id === postId)) {
-      return reply({ error: "Story tidak ditemukan pada halaman hasil ini. Periksa ulang sebelum menghapus." }, 400);
+    if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId)) {
+      return reply({ error: "Story ID tidak valid." }, 400);
+    }
+    const selected = stories.find((story) => story.post_id === postId);
+    if (!selected) return reply({ error: "Story tidak ditemukan pada halaman hasil ini." }, 400);
+    if (action === "inspect") {
+      if (typeof selected.media_id !== "string" || !/^\d{1,30}$/.test(selected.media_id)) {
+        return reply({ mediaReadable: false, reason: "Meta tidak mengembalikan media_id yang valid untuk Story ini." });
+      }
+      const fields = selected.media_type?.toLowerCase() === "photo" ? "id,can_delete" : "id";
+      const media = await graph(`${selected.media_id}?fields=${fields}`, token);
+      if (media.error) return reply({
+        mediaReadable: false,
+        reason: (media.error.message ?? "Meta menolak pembacaan media.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"),
+        code: media.error.code, subcode: media.error.error_subcode,
+      });
+      return reply({ mediaReadable: true, mediaId: media.payload?.id ?? selected.media_id,
+        mediaType: selected.media_type ?? "tidak diketahui", canDelete: media.payload?.can_delete ?? null });
     }
     const deletion = await graph(postId, token, "DELETE");
     if (deletion.error) return graphError(deletion.error, token);

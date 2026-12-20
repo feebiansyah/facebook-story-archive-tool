@@ -18,5 +18,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .stories { list-style: none; padding: 0; margin: 0; }
 .stories li { display: flex; justify-content: space-between; gap: 15px; align-items: center; border-top: 1px solid #e3e8f0; padding: 15px 0; }
 .stories li div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.stories li .actions { display: flex; gap: 8px; align-items: center; }
+.stories li .actions button { margin: 0; }
 a { color: #265ecb; }
 @media (max-width: 600px) { .stories li { align-items: stretch; flex-direction: column; } }
