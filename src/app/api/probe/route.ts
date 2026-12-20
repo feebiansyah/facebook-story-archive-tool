@@ -71,11 +71,11 @@ export async function POST(request: Request) {
     const stories = rawStories.filter(
       (story): story is Story & { post_id: string; status: string } =>
         typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
-        && story.status === "ARCHIVED"
+        && typeof story.status === "string" && story.status.toUpperCase() === "ARCHIVED"
     );
     if (action === "list") return reply({
-      stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
-        ({ post_id, status, creation_time, media_type, url, scanAfter: after ?? null })),
+      stories: stories.map(({ post_id, creation_time, media_type, url }) =>
+        ({ post_id, status: "ARCHIVED", creation_time, media_type, url, scanAfter: after ?? null })),
       scanned: rawStories.length,
       statuses: rawStories.reduce<Record<string, number>>((counts, story) => {
         const status = typeof story.status === "string" ? story.status : "TANPA_STATUS";
