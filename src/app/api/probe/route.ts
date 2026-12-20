@@ -31,11 +31,11 @@ export async function POST(request: Request) {
     if (listing.error) return graphError(listing.error, pageToken);
     const stories = (listing.payload?.data ?? []).filter(
       (story): story is Story & { post_id: string; status: string } =>
-        typeof story.post_id === "string" && /^\d{1,30}$/.test(story.post_id) && story.status === "ARCHIVED"
+        typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id) && story.status === "ARCHIVED"
     );
     if (action === "list") return reply({ stories: stories.map(({ post_id, status, creation_time, media_type, url }) =>
       ({ post_id, status, creation_time, media_type, url })) });
-    if (typeof postId !== "string" || !/^\d{1,30}$/.test(postId) || !stories.some((story) => story.post_id === postId)) {
+    if (typeof postId !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(postId) || !stories.some((story) => story.post_id === postId)) {
       return reply({ error: "Story tidak ditemukan dalam lima Story arsip terbaru. Periksa lagi sebelum menghapus." }, 400);
     }
     const deletion = await graph(postId, pageToken, "DELETE");
