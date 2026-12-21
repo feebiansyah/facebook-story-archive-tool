@@ -1,6 +1,6 @@
 # Hapus Story Arsip Fanpage
 
-Tool lokal untuk menghapus Story arsip Fanpage lewat Meta Graph API. Satu Story video sudah diuji: `DELETE /{media_id}` dikonfirmasi Meta, Story hilang dari hasil API, dan halaman video yang sama di Meta Business Suite tidak dapat ditemukan setelah refresh. Hasil setiap Fanpage lain tetap bergantung pada izin dan respons Meta.
+Tool lokal untuk menghapus Story arsip Fanpage lewat Meta Graph API. Satu Story video pernah diuji: `DELETE /{media_id}` dikonfirmasi Meta, lalu halaman Story yang sama di Meta Business Suite tidak dapat ditemukan. Penghapusan massal pada ribuan Story belum terbukti selesai tanpa batas kuota Meta.
 
 ## Jalankan
 
@@ -11,13 +11,13 @@ npm install
 npm run dev
 ```
 
-Buka http://localhost:3000. Alurnya:
+Buka http://localhost:3000:
 
-1. Tempel User access token akun pengelola, tekan **Tampilkan Fanpage**. Semua halaman daftar Fanpage dimuat otomatis. Gunakan pencarian nama jika daftar panjang.
-2. Pilih satu Fanpage, tekan **Muat Story arsip**. Seluruh halaman arsip dipindai sampai selesai, tanpa penghapusan. Jika Meta meminta data lebih sedikit, ukuran halaman otomatis turun dari 100 ke 25, 10, lalu 5 Story; bila masih dibatasi, pemindaian mencoba membagi arsip ke rentang tanggal dan memecah rentang yang terlalu padat. Jika koneksi terputus, tool mencoba ulang lalu menyediakan **Lanjutkan pemindaian** dari hasil terakhir yang sudah dibaca selama tab tetap terbuka. Tombol hapus hanya muncul setelah seluruh pemindaian selesai. Jika Meta mengabaikan filter tanggal, aplikasi berhenti alih-alih menganggap hasil parsial lengkap.
-3. Periksa nama Fanpage dan jumlahnya. Tekan **Hapus semua … Story**, lalu ketik `HAPUS SEMUA`. Media diproses dalam kelompok tiga secara bersamaan. Tool berhenti jika Meta menolak salah satu, atau setelah kelompok berjalan bila Anda tekan **Hentikan**.
-4. Unduh laporan CSV dan pindai arsip lagi untuk mengetahui sisa Story.
+1. Tempel User access token akun pengelola dan tekan **Tampilkan Fanpage**. Daftar Fanpage dimuat otomatis.
+2. Pilih Fanpage dan tekan **Muat Story arsip**. Tool hanya membaca halaman pertama, hingga 100 Story, tanpa menyisir ribuan arsip sebelum mulai.
+3. Jika Fanpage benar, tekan **Hapus semua Story arsip** dan ketik `HAPUS SEMUA`. Tool menghapus hingga tiga media secara bersamaan, menunggu sekitar 800 ms antar kelompok, lalu memuat kembali halaman pertama dan melanjutkan. Total arsip tidak diketahui di awal.
+4. Jika header pemakaian Meta mencapai 70%, tempo diperlambat; pada 90%, tool jeda 60 detik. Jika Meta menolak salah satu permintaan, proses berhenti. Unduh laporan CSV; setelah kuota pulih, muat arsip kembali untuk melanjutkan sisa Story.
 
-Penghapusan permanen. Media mungkin dipakai oleh konten lain. Jangan tutup tab selama proses berjalan; jika koneksi terputus, pindai ulang arsip sebelum mengulang. Token akun dan Page token hanya disimpan di memori halaman dan diteruskan ke server lokal saat dipakai. Jangan bagikan token, masukkan ke GitHub, atau jalankan aplikasi ini pada server publik tanpa autentikasi.
+Jangan tutup tab selama proses berjalan. Permintaan DELETE yang responsnya terputus **tidak** diulang otomatis karena statusnya belum pasti. Token akun dan Page token hanya ada di memori halaman dan dikirim ke server lokal saat digunakan. Penghapusan media permanen dan bisa memengaruhi konten lain yang memakai media sama. Jangan bagikan token atau pasang tool ini di server publik tanpa autentikasi.
 
-Jika Meta mengembalikan kode `4` (*Application request limit reached*), aplikasi yang menerbitkan token mencapai batas permintaan. Hentikan percobaan dan tunggu hingga Meta memulihkan akses; mengganti Fanpage atau mengulang tombol tidak mempercepat pemulihan. Tool tidak menjadwalkan pemulihan otomatis karena lama pembatasan ditentukan Meta.
+Service Railway `modest-fulfillment / fb-page-cleaner` sebelumnya memakai satu DELETE per postingan, paralel terbatas, jeda, dan header pemakaian kuota. Tool Story sekarang memakai pola serupa: satu DELETE per `media_id` yang berasal dari daftar Story arsip, tanpa GET tambahan per Story. Ini mengurangi panggilan API dibanding versi sebelumnya, tetapi tidak mengubah batas kuota aplikasi Meta.

@@ -9,6 +9,27 @@ function respond(value: object, status = 200) {
   return NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function usagePct(headers: Headers) {
+  let maximum = 0;
+  for (const name of ["x-app-usage", "x-page-usage", "x-business-use-case-usage"]) {
+    const raw = headers.get(name);
+    if (!raw) continue;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const groups = parsed && typeof parsed === "object" ? Object.values(parsed) : [];
+      const entries = [parsed, ...groups.flatMap((group) => Array.isArray(group) ? group : [])];
+      for (const entry of entries) if (entry && typeof entry === "object") {
+        const values = entry as Record<string, unknown>;
+        for (const key of ["call_count", "total_time", "total_cputime"]) {
+          const value = Number(values[key]);
+          if (Number.isFinite(value)) maximum = Math.max(maximum, value);
+        }
+      }
+    } catch { /* Header may be absent or malformed; it is only a pacing hint. */ }
+  }
+  return maximum;
+}
+
 async function graph(path: string, token: string, method: "GET" | "DELETE" = "GET") {
   const response = await fetch(`https://graph.facebook.com/v27.0/${path}`, {
     method, headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(method === "GET" ? 30000 : 15000),
@@ -16,7 +37,7 @@ async function graph(path: string, token: string, method: "GET" | "DELETE" = "GE
   let value: GraphResult;
   try { value = (await response.json()) as GraphResult; }
   catch { throw new Error(`Meta mengembalikan respons yang tidak dapat dibaca (HTTP ${response.status}).`); }
-  return { value, ok: response.ok && !value.error, status: response.status };
+  return { value, ok: response.ok && !value.error, status: response.status, usage: usagePct(response.headers) };
 }
 
 export async function POST(request: Request) {
@@ -65,7 +86,7 @@ export async function POST(request: Request) {
         return Number.isFinite(timestamp) && timestamp > 0 && (timestamp < since - 1 || timestamp > until + 1);
       });
       return respond({ stories, after: result.value.paging?.next ? result.value.paging.cursors?.after ?? null : null,
-        scanned: result.value.data?.length ?? 0, outOfRange });
+        scanned: result.value.data?.length ?? 0, outOfRange, usage: result.usage });
     }
     if (action !== "delete" || !Array.isArray(items) || items.length < 1 || items.length > 3) {
       return respond({ error: "Batch tidak valid (maksimal 3 Story)." }, 400);
@@ -80,13 +101,8 @@ export async function POST(request: Request) {
     const outcomes = await Promise.all(batch.map(async (story) => {
       const mediaId = story.media_id!;
       try {
-        const checked = await graph(`${mediaId}?fields=${story.media_type?.toLowerCase() === "photo" ? "id,can_delete" : "id"}`, token);
-        if (!checked.ok || checked.value.id !== mediaId || (story.media_type?.toLowerCase() === "photo" && checked.value.can_delete !== true)) {
-          return { postId: story.post_id!, mediaId, success: false,
-            error: (checked.value.error?.message ?? "ID media tidak dapat diverifikasi untuk dihapus.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: checked.value.error?.code };
-        }
         const deleted = await graph(mediaId, token, "DELETE");
-        return { postId: story.post_id!, mediaId, success: deleted.ok && deleted.value.success === true,
+        return { postId: story.post_id!, mediaId, success: deleted.ok && deleted.value.success === true, usage: deleted.usage,
           ...(!deleted.ok || deleted.value.success !== true ? {
             error: (deleted.value.error?.message ?? "Meta tidak mengonfirmasi penghapusan.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: deleted.value.error?.code,
           } : {}) };
