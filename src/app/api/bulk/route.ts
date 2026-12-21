@@ -40,8 +40,8 @@ export async function POST(request: Request) {
         && (story.media_type?.toLowerCase() === "photo" || story.media_type?.toLowerCase() === "video"));
       return respond({ stories, after: result.value.paging?.next ? result.value.paging.cursors?.after ?? null : null, scanned: result.value.data?.length ?? 0 });
     }
-    if (action !== "delete" || !Array.isArray(items) || items.length < 1 || items.length > 5) {
-      return respond({ error: "Batch tidak valid (maksimal 5 Story)." }, 400);
+    if (action !== "delete" || !Array.isArray(items) || items.length < 1 || items.length > 3) {
+      return respond({ error: "Batch tidak valid (maksimal 3 Story)." }, 400);
     }
     const batch = items as Story[];
     if (batch.some((story) => !story || typeof story.post_id !== "string" || !/^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
@@ -50,27 +50,23 @@ export async function POST(request: Request) {
       || new Set(batch.map((story) => story.media_id)).size !== batch.length) {
       return respond({ error: "Daftar Story tidak valid atau ada ID media ganda." }, 400);
     }
-    const outcomes: { postId: string; mediaId: string; success: boolean; error?: string; code?: number }[] = [];
-    for (const story of batch) {
+    const outcomes = await Promise.all(batch.map(async (story) => {
       const mediaId = story.media_id!;
       try {
-      const checked = await graph(`${mediaId}?fields=${story.media_type?.toLowerCase() === "photo" ? "id,can_delete" : "id"}`, token);
-      if (!checked.ok || checked.value.id !== mediaId || (story.media_type?.toLowerCase() === "photo" && checked.value.can_delete !== true)) {
-        outcomes.push({ postId: story.post_id!, mediaId, success: false,
-          error: (checked.value.error?.message ?? "ID media tidak dapat diverifikasi untuk dihapus.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: checked.value.error?.code });
-        break;
-      }
-      const deleted = await graph(mediaId, token, "DELETE");
-      outcomes.push({ postId: story.post_id!, mediaId, success: deleted.ok && deleted.value.success === true,
-        ...(!deleted.ok || deleted.value.success !== true ? {
-          error: (deleted.value.error?.message ?? "Meta tidak mengonfirmasi penghapusan.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: deleted.value.error?.code,
-        } : {}) });
-      if (!deleted.ok || deleted.value.success !== true) break;
+        const checked = await graph(`${mediaId}?fields=${story.media_type?.toLowerCase() === "photo" ? "id,can_delete" : "id"}`, token);
+        if (!checked.ok || checked.value.id !== mediaId || (story.media_type?.toLowerCase() === "photo" && checked.value.can_delete !== true)) {
+          return { postId: story.post_id!, mediaId, success: false,
+            error: (checked.value.error?.message ?? "ID media tidak dapat diverifikasi untuk dihapus.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: checked.value.error?.code };
+        }
+        const deleted = await graph(mediaId, token, "DELETE");
+        return { postId: story.post_id!, mediaId, success: deleted.ok && deleted.value.success === true,
+          ...(!deleted.ok || deleted.value.success !== true ? {
+            error: (deleted.value.error?.message ?? "Meta tidak mengonfirmasi penghapusan.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: deleted.value.error?.code,
+          } : {}) };
       } catch {
-        outcomes.push({ postId: story.post_id!, mediaId, success: false, error: "Respons Meta tidak diketahui; periksa Story ini sebelum melanjutkan." });
-        break;
+        return { postId: story.post_id!, mediaId, success: false, error: "Respons Meta tidak diketahui; periksa Story ini sebelum melanjutkan." };
       }
-    }
+    }));
     return respond({ outcomes });
   } catch {
     return respond({ error: "Respons Meta tidak diketahui; hentikan proses dan periksa arsip sebelum melanjutkan." }, 502);

@@ -1,28 +1,21 @@
-# Facebook Story Archive Tool
+# Hapus Story Arsip Fanpage
 
-Tool lokal untuk membaca Story arsip dan menghapus media Story lewat Graph API. Percobaan satu media mengembalikan `success: true`; API tidak menampilkan lagi Story itu, dan perbandingan tangkapan layar arsip memperlihatkan satu video 5 detik hilang. Hapus massal tersedia untuk Fanpage yang dipilih, dengan pratinjau jumlah, konfirmasi, tombol hentikan, serta laporan CSV. Dampak penghapusan media pada konten lain tetap perlu dipertimbangkan.
+Tool lokal untuk menghapus Story arsip Fanpage lewat Meta Graph API. Satu Story video sudah diuji: `DELETE /{media_id}` dikonfirmasi Meta, Story hilang dari hasil API, dan halaman video yang sama di Meta Business Suite tidak dapat ditemukan setelah refresh. Hasil setiap Fanpage lain tetap bergantung pada izin dan respons Meta.
 
 ## Jalankan
 
-Butuh Node.js 20.9 atau lebih baru. Di folder proyek:
+Butuh Node.js 20.9 atau lebih baru:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Buka http://localhost:3000. Masukkan User access token akun pengelola yang memiliki izin `pages_show_list`, lalu klik **Tampilkan Fanpage**. Aplikasi mengambil Page access token melalui `/me/accounts`. Pilih Fanpage dan tekan **Periksa arsip Fanpage**. Bila masih ada halaman hasil berikutnya, gunakan tombol lanjut.
+Buka http://localhost:3000. Alurnya:
 
-Pada satu Story arsip yang memang boleh dihapus permanen:
+1. Tempel User access token akun pengelola, tekan **Tampilkan Fanpage**. Semua halaman daftar Fanpage dimuat otomatis. Gunakan pencarian nama jika daftar panjang.
+2. Pilih satu Fanpage, tekan **Muat Story arsip**. Seluruh halaman arsip dipindai sampai selesai, tanpa penghapusan. Jumlah dan contoh tiga Story ditampilkan.
+3. Periksa nama Fanpage dan jumlahnya. Tekan **Hapus semua … Story**, lalu ketik `HAPUS SEMUA`. Media diproses dalam kelompok tiga secara bersamaan. Tool berhenti jika Meta menolak salah satu, atau setelah kelompok berjalan bila Anda tekan **Hentikan**.
+4. Unduh laporan CSV dan pindai arsip lagi untuk mengetahui sisa Story.
 
-1. Tekan **Periksa media**. Ini hanya GET pada `media_id` Story; belum menghapus apa pun. Jika Meta menyediakan gambar media, pratinjau muncul di samping tanggal dan tautan Story.
-2. Jika media terbaca dan tombol **Uji hapus media ini** tersedia, pilih hanya satu Story percobaan. Media bisa dipakai oleh konten lain. Ketik `HAPUS MEDIA` saat diminta. Aplikasi melakukan `DELETE /{media_id}` sekali dengan Page token, kemudian membaca ulang daftar Story.
-3. Kotak **Story yang terakhir diuji** tetap menampilkan pratinjau, tanggal, ID, dan tautan setelah penghapusan selama halaman belum ditutup. Cocokkan gambar serta tanggalnya di **Meta Business Suite → Konten → Cerita → Diarsipkan**. Hanya jika Story benar-benar hilang dan tidak ada dampak lain, jalur API ini layak dijadikan dasar desain hapus massal. Catat hasilnya tanpa membagikan token.
-
-Percobaan sebelumnya pada `DELETE /{post_id}` ditolak Meta dengan kode 100/subkode 33. Repo lama `fb-page-cleaner` dan `fanpage-cleaner` bekerja untuk Page Post biasa. Jalur media memakai `DELETE /{media_id}` untuk foto/video; Meta belum menjamin bahwa semua Story arsip akan berperilaku sama seperti Story uji pertama.
-
-## Hapus massal
-
-Pilih Fanpage, tekan **Muat seluruh Story arsip**, lalu lihat jumlah dan lima contoh pertama. Semua halaman hasil dibaca sebelum ada penghapusan. Jika jumlah dan Fanpage sudah benar, tekan **Hapus … Story arsip** dan ketik `HAPUS SEMUA`. Tool memproses hingga lima media per batch, memverifikasi setiap ID sebelum DELETE, dan berhenti saat ada kesalahan. Tombol **Hentikan setelah batch ini** menghentikan batch berikutnya. Jangan tutup tab saat berjalan. Setelah selesai, unduh CSV berisi ID dan hasil; pindai ulang dan periksa arsip di Meta Business Suite. Jika proses terputus atau Meta tidak merespons, periksa Story terakhir sebelum mengulang.
-
-Token akun dan Page token hanya ada di memori halaman, dikirim ke endpoint server lokal saat tombol ditekan, dan tidak disimpan ke file atau database. Jalankan secara lokal. Jangan commit token atau file `.env` ke GitHub, dan jangan masukkan token pada deployment publik tanpa autentikasi.
+Penghapusan permanen. Media mungkin dipakai oleh konten lain. Jangan tutup tab selama proses berjalan; jika koneksi terputus, pindai ulang arsip sebelum mengulang. Token akun dan Page token hanya disimpan di memori halaman dan diteruskan ke server lokal saat dipakai. Jangan bagikan token, masukkan ke GitHub, atau jalankan aplikasi ini pada server publik tanpa autentikasi.
