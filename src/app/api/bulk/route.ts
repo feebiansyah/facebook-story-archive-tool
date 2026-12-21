@@ -11,10 +11,12 @@ function respond(value: object, status = 200) {
 
 async function graph(path: string, token: string, method: "GET" | "DELETE" = "GET") {
   const response = await fetch(`https://graph.facebook.com/v27.0/${path}`, {
-    method, headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
+    method, headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(method === "GET" ? 30000 : 15000),
   });
-  const value = (await response.json()) as GraphResult;
-  return { value, ok: response.ok && !value.error };
+  let value: GraphResult;
+  try { value = (await response.json()) as GraphResult; }
+  catch { throw new Error(`Meta mengembalikan respons yang tidak dapat dibaca (HTTP ${response.status}).`); }
+  return { value, ok: response.ok && !value.error, status: response.status };
 }
 
 export async function POST(request: Request) {
@@ -32,8 +34,14 @@ export async function POST(request: Request) {
       }
       const query = new URLSearchParams({ status: "ARCHIVED", limit: "100", fields: "post_id,status,creation_time,media_type,media_id,url" });
       if (typeof after === "string") query.set("after", after);
-      const result = await graph(`${pageId}/stories?${query}`, token);
-      if (!result.ok) return respond({ error: (result.value.error?.message ?? "Gagal membaca Story.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: result.value.error?.code }, 502);
+      let result: Awaited<ReturnType<typeof graph>>;
+      try { result = await graph(`${pageId}/stories?${query}`, token); }
+      catch (error) {
+        return respond({ error: error instanceof Error && error.name === "TimeoutError" ? "Meta tidak menjawab dalam 30 detik."
+          : error instanceof Error && error.message.startsWith("Meta mengembalikan respons") ? error.message : "Koneksi ke Meta terputus saat membaca arsip.", retryable: true }, 503);
+      }
+      if (!result.ok) return respond({ error: (result.value.error?.message ?? "Gagal membaca Story.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: result.value.error?.code,
+        retryable: result.status === 429 || result.status >= 500 || [1, 2, 4, 17, 32, 613, 80001].includes(result.value.error?.code ?? 0) }, 502);
       const stories = (result.value.data ?? []).filter((story) =>
         story.status?.toUpperCase() === "ARCHIVED" && typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
         && typeof story.media_id === "string" && /^\d{1,30}$/.test(story.media_id)

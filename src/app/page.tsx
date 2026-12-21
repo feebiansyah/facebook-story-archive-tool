@@ -6,8 +6,9 @@ type Page = { id: string; name: string; access_token: string };
 type Story = { post_id: string; media_id: string; media_type: string; status: string; creation_time?: number; url?: string };
 type Outcome = { postId: string; mediaId: string; success: boolean; error?: string; code?: number };
 type PagesResponse = { pages?: Page[]; after?: string | null; error?: string; code?: number };
-type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number };
+type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number; retryable?: boolean };
 type Phase = "idle" | "pages" | "scan" | "delete";
+type ScanCheckpoint = { pageId: string; after: string | null; stories: Story[]; checked: number; cursors: Set<string> };
 
 function localDate(timestamp?: number) {
   return timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB" : "Tanggal tidak tersedia";
@@ -23,14 +24,16 @@ export default function Home() {
   const [scanned, setScanned] = useState(0);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [message, setMessage] = useState("");
+  const [canResume, setCanResume] = useState(false);
   const stopRequested = useRef(false);
+  const scanCheckpoint = useRef<ScanCheckpoint | null>(null);
   const selected = pages.find((page) => page.id === pageId);
   const filteredPages = pages.filter((page) => page.id === pageId || `${page.name} ${page.id}`.toLowerCase().includes(pageFilter.toLowerCase()));
   const succeeded = outcomes.filter((item) => item.success).length;
 
   async function loadPages() {
     if (phase !== "idle" || token.trim().length < 10) return;
-    setPhase("pages"); setPages([]); setPageId(""); setStories([]); setOutcomes([]); setMessage("Memuat Fanpage...");
+    setPhase("pages"); setPages([]); setPageId(""); setStories([]); setOutcomes([]); setMessage("Memuat Fanpage..."); scanCheckpoint.current = null; setCanResume(false);
     const found: Page[] = [];
     const seen = new Set<string>();
     const cursors = new Set<string>();
@@ -55,21 +58,37 @@ export default function Home() {
     } finally { setPhase("idle"); }
   }
 
-  async function scanArchive() {
+  async function scanArchive(resume = false) {
     if (!selected || phase !== "idle") return;
     const page = selected;
-    setPhase("scan"); setStories([]); setOutcomes([]); setScanned(0); setMessage(`Memuat arsip ${page.name}...`);
-    const found: Story[] = [];
-    const ids = new Set<string>();
-    const cursors = new Set<string>();
-    let after: string | null = null;
-    let checked = 0;
+    const previous = resume && scanCheckpoint.current?.pageId === page.id ? scanCheckpoint.current : null;
+    const found: Story[] = previous ? [...previous.stories] : [];
+    const ids = new Set(found.map((story) => story.media_id));
+    const cursors = new Set(previous?.cursors ?? []);
+    let after: string | null = previous?.after ?? null;
+    let checked = previous?.checked ?? 0;
+    scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors };
+    setPhase("scan"); setCanResume(false); setStories([]); setOutcomes([]); setScanned(checked); setMessage(`${resume ? "Melanjutkan" : "Memuat"} arsip ${page.name} dari ${checked} hasil...`);
     try {
       do {
-        const response = await fetch("/api/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-          body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: after ?? undefined }) });
-        const result = (await response.json()) as BulkResponse;
-        if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
+        let result: BulkResponse | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          let retryable = true;
+          try {
+            const response = await fetch("/api/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+              body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: after ?? undefined }) });
+            const data = (await response.json()) as BulkResponse;
+            if (!response.ok) {
+              retryable = data.retryable === true;
+              if (!retryable || attempt === 3) throw new Error(data.error ?? `HTTP ${response.status}`);
+            } else { result = data; break; }
+          } catch (error) {
+            if (attempt === 3 || !retryable) throw error;
+          }
+          setMessage(`Gangguan Meta setelah ${checked} hasil. Mencoba ulang (${attempt + 1}/3)...`);
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+        if (!result) throw new Error("Meta belum merespons setelah beberapa percobaan.");
         for (const story of result.stories ?? []) if (!ids.has(story.media_id)) { found.push(story); ids.add(story.media_id); }
         checked += result.scanned ?? 0;
         setScanned(checked);
@@ -78,11 +97,14 @@ export default function Home() {
         if (after && cursors.has(after)) throw new Error("Meta mengulang halaman Story; pemindaian dihentikan.");
         if (after) cursors.add(after);
         if (checked > 50000) throw new Error("Batas 50.000 hasil tercapai.");
+        scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors };
       } while (after);
       setStories(found);
+      scanCheckpoint.current = null;
       setMessage(found.length ? `${found.length} Story arsip siap dihapus. ${checked - found.length} hasil tanpa media yang sesuai atau ID ganda dilewati.` : "Tidak ada Story arsip yang dapat dihapus pada Fanpage ini.");
     } catch (error) {
-      setMessage(`Arsip belum terbaca lengkap: ${error instanceof Error ? error.message : "koneksi gagal"}. Belum ada yang dihapus.`);
+      setCanResume(true);
+      setMessage(`Terhenti setelah ${checked} hasil: ${error instanceof Error ? error.message : "koneksi gagal"}. Belum ada yang dihapus. Tekan Lanjutkan pemindaian.`);
     } finally { setPhase("idle"); }
   }
 
@@ -136,21 +158,23 @@ export default function Home() {
     <section className="card">
       <h2>1. Token akun Facebook</h2>
       <input aria-label="Access token akun Facebook" type="password" autoComplete="off" placeholder="Tempel token akun pengelola" value={token} disabled={phase !== "idle"}
-        onChange={(event) => { setToken(event.target.value); setPages([]); setPageId(""); setStories([]); setOutcomes([]); setMessage(""); }} />
+        onChange={(event) => { setToken(event.target.value); setPages([]); setPageId(""); setStories([]); setOutcomes([]); setMessage(""); scanCheckpoint.current = null; setCanResume(false); }} />
       <button disabled={phase !== "idle" || token.trim().length < 10} onClick={() => void loadPages()}>{phase === "pages" ? "Memuat..." : "Tampilkan Fanpage"}</button>
     </section>
 
     {pages.length > 0 && <section className="card">
       <h2>2. Pilih Fanpage</h2>
       {pages.length > 20 && <input aria-label="Cari Fanpage" placeholder="Cari nama Fanpage" value={pageFilter} disabled={phase !== "idle"} onChange={(event) => setPageFilter(event.target.value)} />}
-      <select aria-label="Pilih Fanpage" value={pageId} disabled={phase !== "idle"} onChange={(event) => { setPageId(event.target.value); setStories([]); setOutcomes([]); setScanned(0); setMessage(""); }}>
+      <select aria-label="Pilih Fanpage" value={pageId} disabled={phase !== "idle"} onChange={(event) => { setPageId(event.target.value); setStories([]); setOutcomes([]); setScanned(0); setMessage(""); scanCheckpoint.current = null; setCanResume(false); }}>
         <option value="">-- Pilih Fanpage ({pages.length}) --</option>
         {filteredPages.map((page) => <option key={page.id} value={page.id}>{page.name} ({page.id})</option>)}
       </select>
       {selected && <button disabled={phase !== "idle"} onClick={() => void scanArchive()}>{phase === "scan" ? "Memuat arsip..." : "Muat Story arsip"}</button>}
+      {selected && canResume && <button className="secondary" disabled={phase !== "idle"} onClick={() => void scanArchive(true)}>Lanjutkan pemindaian</button>}
     </section>}
 
     {message && <p className="result" role="status">{message}</p>}
+    {phase === "scan" && <p className="note">{scanned} hasil sudah dibaca. Belum ada Story yang dihapus.</p>}
     {selected && stories.length > 0 && <section className="card">
       <h2>3. Hapus arsip</h2>
       <p><strong>{stories.length} Story arsip</strong> di {selected.name} siap dihapus. Semua halaman arsip telah diperiksa.</p>
