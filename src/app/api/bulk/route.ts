@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   try {
     if (Number(request.headers.get("content-length")) > 8192) return respond({ error: "Permintaan terlalu besar." }, 413);
     const body = (await request.json()) as Record<string, unknown>;
-    const { action, pageId, token, after, items } = body;
+    const { action, pageId, token, after, items, limit } = body;
     if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId) ||
       typeof token !== "string" || token.length < 10 || token.length > 4096) {
       return respond({ error: "Fanpage atau token tidak valid." }, 400);
@@ -32,7 +32,10 @@ export async function POST(request: Request) {
       if (after !== undefined && (typeof after !== "string" || after.length > 1024)) {
         return respond({ error: "Penanda halaman tidak valid." }, 400);
       }
-      const query = new URLSearchParams({ status: "ARCHIVED", limit: "100", fields: "post_id,status,creation_time,media_type,media_id,url" });
+      if (limit !== undefined && ![100, 25, 10, 5].includes(limit as number)) {
+        return respond({ error: "Ukuran halaman tidak valid." }, 400);
+      }
+      const query = new URLSearchParams({ status: "ARCHIVED", limit: String(limit ?? 100), fields: "post_id,status,creation_time,media_type,media_id" });
       if (typeof after === "string") query.set("after", after);
       let result: Awaited<ReturnType<typeof graph>>;
       try { result = await graph(`${pageId}/stories?${query}`, token); }
@@ -40,8 +43,13 @@ export async function POST(request: Request) {
         return respond({ error: error instanceof Error && error.name === "TimeoutError" ? "Meta tidak menjawab dalam 30 detik."
           : error instanceof Error && error.message.startsWith("Meta mengembalikan respons") ? error.message : "Koneksi ke Meta terputus saat membaca arsip.", retryable: true }, 503);
       }
-      if (!result.ok) return respond({ error: (result.value.error?.message ?? "Gagal membaca Story.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]"), code: result.value.error?.code,
-        retryable: result.status === 429 || result.status >= 500 || [1, 2, 4, 17, 32, 613, 80001].includes(result.value.error?.code ?? 0) }, 502);
+      if (!result.ok) {
+        const error = (result.value.error?.message ?? "Gagal membaca Story.").replaceAll(token, "[TOKEN DISEMBUNYIKAN]");
+        const reduceLimit = /reduce the amount of data|too much data/i.test(error);
+        const rateLimited = result.status === 429 || [4, 17, 32, 613, 80001].includes(result.value.error?.code ?? 0);
+        return respond({ error, code: result.value.error?.code, reduceLimit,
+          retryable: !reduceLimit && !rateLimited && (result.status >= 500 || [1, 2].includes(result.value.error?.code ?? 0)) }, 502);
+      }
       const stories = (result.value.data ?? []).filter((story) =>
         story.status?.toUpperCase() === "ARCHIVED" && typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
         && typeof story.media_id === "string" && /^\d{1,30}$/.test(story.media_id)

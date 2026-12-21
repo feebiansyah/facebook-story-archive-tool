@@ -6,9 +6,9 @@ type Page = { id: string; name: string; access_token: string };
 type Story = { post_id: string; media_id: string; media_type: string; status: string; creation_time?: number; url?: string };
 type Outcome = { postId: string; mediaId: string; success: boolean; error?: string; code?: number };
 type PagesResponse = { pages?: Page[]; after?: string | null; error?: string; code?: number };
-type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number; retryable?: boolean };
+type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number; retryable?: boolean; reduceLimit?: boolean };
 type Phase = "idle" | "pages" | "scan" | "delete";
-type ScanCheckpoint = { pageId: string; after: string | null; stories: Story[]; checked: number; cursors: Set<string> };
+type ScanCheckpoint = { pageId: string; after: string | null; stories: Story[]; checked: number; cursors: Set<string>; limit: number };
 
 function localDate(timestamp?: number) {
   return timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB" : "Tanggal tidak tersedia";
@@ -67,7 +67,8 @@ export default function Home() {
     const cursors = new Set(previous?.cursors ?? []);
     let after: string | null = previous?.after ?? null;
     let checked = previous?.checked ?? 0;
-    scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors };
+    let limit = previous?.limit ?? 100;
+    scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
     setPhase("scan"); setCanResume(false); setStories([]); setOutcomes([]); setScanned(checked); setMessage(`${resume ? "Melanjutkan" : "Memuat"} arsip ${page.name} dari ${checked} hasil...`);
     try {
       do {
@@ -76,9 +77,16 @@ export default function Home() {
           let retryable = true;
           try {
             const response = await fetch("/api/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-              body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: after ?? undefined }) });
+              body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: after ?? undefined, limit }) });
             const data = (await response.json()) as BulkResponse;
             if (!response.ok) {
+              if (data.reduceLimit && limit > 5) {
+                limit = limit === 100 ? 25 : limit === 25 ? 10 : 5;
+                scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
+                setMessage(`Meta membatasi ukuran halaman. Melanjutkan ${checked} hasil dengan ${limit} Story per permintaan...`);
+                attempt = -1;
+                continue;
+              }
               retryable = data.retryable === true;
               if (!retryable || attempt === 3) throw new Error(data.error ?? `HTTP ${response.status}`);
             } else { result = data; break; }
@@ -97,7 +105,7 @@ export default function Home() {
         if (after && cursors.has(after)) throw new Error("Meta mengulang halaman Story; pemindaian dihentikan.");
         if (after) cursors.add(after);
         if (checked > 50000) throw new Error("Batas 50.000 hasil tercapai.");
-        scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors };
+        scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
       } while (after);
       setStories(found);
       scanCheckpoint.current = null;

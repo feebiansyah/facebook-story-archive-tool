@@ -14,7 +14,7 @@ npm run dev
 Buka http://localhost:3000. Alurnya:
 
 1. Tempel User access token akun pengelola, tekan **Tampilkan Fanpage**. Semua halaman daftar Fanpage dimuat otomatis. Gunakan pencarian nama jika daftar panjang.
-2. Pilih satu Fanpage, tekan **Muat Story arsip**. Seluruh halaman arsip dipindai sampai selesai, tanpa penghapusan. Jika koneksi Meta terputus, tool mencoba ulang lalu menyediakan **Lanjutkan pemindaian** dari hasil terakhir yang sudah dibaca selama tab tetap terbuka. Jumlah dan contoh tiga Story ditampilkan setelah pemindaian lengkap.
+2. Pilih satu Fanpage, tekan **Muat Story arsip**. Seluruh halaman arsip dipindai sampai selesai, tanpa penghapusan. Jika Meta meminta data lebih sedikit, ukuran halaman otomatis turun dari 100 ke 25, 10, lalu 5 Story. Jika koneksi terputus, tool mencoba ulang lalu menyediakan **Lanjutkan pemindaian** dari hasil terakhir yang sudah dibaca selama tab tetap terbuka. Jumlah dan contoh tiga Story ditampilkan setelah pemindaian lengkap.
 3. Periksa nama Fanpage dan jumlahnya. Tekan **Hapus semua … Story**, lalu ketik `HAPUS SEMUA`. Media diproses dalam kelompok tiga secara bersamaan. Tool berhenti jika Meta menolak salah satu, atau setelah kelompok berjalan bila Anda tekan **Hentikan**.
 4. Unduh laporan CSV dan pindai arsip lagi untuk mengetahui sisa Story.
 
