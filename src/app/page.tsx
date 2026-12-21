@@ -6,9 +6,10 @@ type Page = { id: string; name: string; access_token: string };
 type Story = { post_id: string; media_id: string; media_type: string; status: string; creation_time?: number; url?: string };
 type Outcome = { postId: string; mediaId: string; success: boolean; error?: string; code?: number };
 type PagesResponse = { pages?: Page[]; after?: string | null; error?: string; code?: number };
-type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number; retryable?: boolean; reduceLimit?: boolean };
+type BulkResponse = { stories?: Story[]; after?: string | null; scanned?: number; outcomes?: Outcome[]; error?: string; code?: number; retryable?: boolean; reduceLimit?: boolean; outOfRange?: boolean };
 type Phase = "idle" | "pages" | "scan" | "delete";
-type ScanCheckpoint = { pageId: string; after: string | null; stories: Story[]; checked: number; cursors: Set<string>; limit: number };
+type TimeWindow = { since: number; until: number; after: string | null; limit: number; cursors: Set<string> };
+type ScanCheckpoint = { pageId: string; after: string | null; stories: Story[]; checked: number; cursors: Set<string>; limit: number; windows: TimeWindow[] | null };
 
 function localDate(timestamp?: number) {
   return timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB" : "Tanggal tidak tersedia";
@@ -68,24 +69,54 @@ export default function Home() {
     let after: string | null = previous?.after ?? null;
     let checked = previous?.checked ?? 0;
     let limit = previous?.limit ?? 100;
-    scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
+    let windows = previous?.windows ?? null;
+    const save = () => { scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit, windows }; };
+    save();
     setPhase("scan"); setCanResume(false); setStories([]); setOutcomes([]); setScanned(checked); setMessage(`${resume ? "Melanjutkan" : "Memuat"} arsip ${page.name} dari ${checked} hasil...`);
     try {
-      do {
+      scanLoop: while (true) {
+        const window = windows?.[windows.length - 1];
+        if (windows && !window) break;
+        let pageLimit = window?.limit ?? limit;
+        const cursor = window?.after ?? after;
         let result: BulkResponse | null = null;
         for (let attempt = 0; attempt < 4; attempt++) {
           let retryable = true;
           try {
             const response = await fetch("/api/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-              body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: after ?? undefined, limit }) });
+              body: JSON.stringify({ action: "scan", pageId: page.id, token: page.access_token, after: cursor ?? undefined, limit: pageLimit,
+                since: window?.since, until: window?.until }) });
             const data = (await response.json()) as BulkResponse;
             if (!response.ok) {
-              if (data.reduceLimit && limit > 5) {
-                limit = limit === 100 ? 25 : limit === 25 ? 10 : 5;
-                scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
-                setMessage(`Meta membatasi ukuran halaman. Melanjutkan ${checked} hasil dengan ${limit} Story per permintaan...`);
+              if (data.reduceLimit && pageLimit > 5) {
+                pageLimit = pageLimit === 100 ? 25 : pageLimit === 25 ? 10 : 5;
+                if (window) window.limit = pageLimit; else limit = pageLimit;
+                save();
+                setMessage(`Meta membatasi data setelah ${checked} hasil. Mencoba halaman lebih kecil (${pageLimit})...`);
                 attempt = -1;
                 continue;
+              }
+              if (data.reduceLimit && pageLimit === 5) {
+                if (!window) {
+                  const oldest = Math.min(...found.map((story) => story.creation_time ?? Infinity));
+                  if (!Number.isFinite(oldest)) throw new Error("Meta membatasi arsip dan tanggal Story tidak tersedia untuk memisahkan pencarian.");
+                  const parts: TimeWindow[] = [];
+                  for (let upper = Math.min(Math.floor(Date.now() / 1000) + 86400, oldest + 1); upper > 1072915200;) {
+                    const lower = Math.max(1072915200, upper - 180 * 86400);
+                    parts.push({ since: lower, until: upper, after: null, limit: 100, cursors: new Set() });
+                    upper = lower;
+                  }
+                  windows = parts.reverse();
+                } else {
+                  const middle = Math.floor((window.since + window.until) / 2);
+                  if (middle <= window.since) throw new Error("Meta tetap membatasi arsip pada rentang waktu terkecil.");
+                  windows!.pop();
+                  windows!.push({ since: window.since, until: middle, after: null, limit: 100, cursors: new Set() });
+                  windows!.push({ since: middle, until: window.until, after: null, limit: 100, cursors: new Set() });
+                }
+                save();
+                setMessage(`Meta membatasi halaman setelah ${checked} hasil. Arsip dilanjutkan per rentang tanggal...`);
+                continue scanLoop;
               }
               retryable = data.retryable === true;
               if (!retryable || attempt === 3) throw new Error(data.error ?? `HTTP ${response.status}`);
@@ -97,19 +128,28 @@ export default function Home() {
           await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
         }
         if (!result) throw new Error("Meta belum merespons setelah beberapa percobaan.");
+        if (result.outOfRange) throw new Error("Meta tidak menerapkan filter tanggal pada arsip; hasil tidak dapat dianggap lengkap.");
         for (const story of result.stories ?? []) if (!ids.has(story.media_id)) { found.push(story); ids.add(story.media_id); }
         checked += result.scanned ?? 0;
         setScanned(checked);
         setMessage(`${checked} hasil diperiksa, ${found.length} Story arsip ditemukan...`);
-        after = result.after ?? null;
-        if (after && cursors.has(after)) throw new Error("Meta mengulang halaman Story; pemindaian dihentikan.");
-        if (after) cursors.add(after);
-        if (checked > 50000) throw new Error("Batas 50.000 hasil tercapai.");
-        scanCheckpoint.current = { pageId: page.id, after, stories: found, checked, cursors, limit };
-      } while (after);
+        if (window) {
+          window.after = result.after ?? null;
+          if (window.after && window.cursors.has(window.after)) throw new Error("Meta mengulang halaman Story pada satu rentang tanggal.");
+          if (window.after) window.cursors.add(window.after);
+          else windows!.pop();
+        } else {
+          after = result.after ?? null;
+          if (after && cursors.has(after)) throw new Error("Meta mengulang halaman Story.");
+          if (after) cursors.add(after);
+        }
+        if (found.length > 50000) throw new Error("Batas 50.000 Story tercapai.");
+        save();
+        if (!windows && !after) break;
+      }
       setStories(found);
       scanCheckpoint.current = null;
-      setMessage(found.length ? `${found.length} Story arsip siap dihapus. ${checked - found.length} hasil tanpa media yang sesuai atau ID ganda dilewati.` : "Tidak ada Story arsip yang dapat dihapus pada Fanpage ini.");
+      setMessage(found.length ? `${found.length} Story arsip siap dihapus. ${checked - found.length} hasil lain atau duplikat dilewati.` : "Tidak ada Story arsip yang dapat dihapus pada Fanpage ini.");
     } catch (error) {
       setCanResume(true);
       setMessage(`Terhenti setelah ${checked} hasil: ${error instanceof Error ? error.message : "koneksi gagal"}. Belum ada yang dihapus. Tekan Lanjutkan pemindaian.`);

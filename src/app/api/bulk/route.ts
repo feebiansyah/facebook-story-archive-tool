@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-type Story = { post_id?: string; media_id?: string; media_type?: string; status?: string; creation_time?: number; url?: string };
+type Story = { post_id?: string; media_id?: string; media_type?: string; status?: string; creation_time?: number | string; url?: string };
 type GraphResult = { id?: string; can_delete?: boolean; success?: boolean; data?: Story[]; paging?: { next?: string; cursors?: { after?: string } }; error?: { message?: string; code?: number; error_subcode?: number } };
 
 function respond(value: object, status = 200) {
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   try {
     if (Number(request.headers.get("content-length")) > 8192) return respond({ error: "Permintaan terlalu besar." }, 413);
     const body = (await request.json()) as Record<string, unknown>;
-    const { action, pageId, token, after, items, limit } = body;
+    const { action, pageId, token, after, items, limit, since, until } = body;
     if (typeof pageId !== "string" || !/^\d{1,25}$/.test(pageId) ||
       typeof token !== "string" || token.length < 10 || token.length > 4096) {
       return respond({ error: "Fanpage atau token tidak valid." }, 400);
@@ -35,8 +35,14 @@ export async function POST(request: Request) {
       if (limit !== undefined && ![100, 25, 10, 5].includes(limit as number)) {
         return respond({ error: "Ukuran halaman tidak valid." }, 400);
       }
+      if ((since !== undefined || until !== undefined) &&
+        (typeof since !== "number" || typeof until !== "number" || !Number.isInteger(since) || !Number.isInteger(until)
+          || since < 0 || until <= since || until > Math.floor(Date.now() / 1000) + 86400)) {
+        return respond({ error: "Rentang tanggal tidak valid." }, 400);
+      }
       const query = new URLSearchParams({ status: "ARCHIVED", limit: String(limit ?? 100), fields: "post_id,status,creation_time,media_type,media_id" });
       if (typeof after === "string") query.set("after", after);
+      if (typeof since === "number" && typeof until === "number") { query.set("since", String(since)); query.set("until", String(until)); }
       let result: Awaited<ReturnType<typeof graph>>;
       try { result = await graph(`${pageId}/stories?${query}`, token); }
       catch (error) {
@@ -54,7 +60,12 @@ export async function POST(request: Request) {
         story.status?.toUpperCase() === "ARCHIVED" && typeof story.post_id === "string" && /^\d{1,25}(?:_\d{1,30})?$/.test(story.post_id)
         && typeof story.media_id === "string" && /^\d{1,30}$/.test(story.media_id)
         && (story.media_type?.toLowerCase() === "photo" || story.media_type?.toLowerCase() === "video"));
-      return respond({ stories, after: result.value.paging?.next ? result.value.paging.cursors?.after ?? null : null, scanned: result.value.data?.length ?? 0 });
+      const outOfRange = typeof since === "number" && typeof until === "number" && (result.value.data ?? []).some((story) => {
+        const timestamp = Number(story.creation_time);
+        return Number.isFinite(timestamp) && timestamp > 0 && (timestamp < since - 1 || timestamp > until + 1);
+      });
+      return respond({ stories, after: result.value.paging?.next ? result.value.paging.cursors?.after ?? null : null,
+        scanned: result.value.data?.length ?? 0, outOfRange });
     }
     if (action !== "delete" || !Array.isArray(items) || items.length < 1 || items.length > 3) {
       return respond({ error: "Batch tidak valid (maksimal 3 Story)." }, 400);
