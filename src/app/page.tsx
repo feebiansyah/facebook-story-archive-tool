@@ -44,7 +44,9 @@ export default function Home() {
         const response = await fetch("/api/probe", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
           body: JSON.stringify({ action: "pages", token: token.trim(), after: after ?? undefined }) });
         const result = (await response.json()) as PagesResponse;
-        if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
+        if (!response.ok) throw new Error(result.code === 4
+          ? "Meta membatasi permintaan aplikasi (kode 4). Hentikan percobaan dan tunggu batas pulih; mengganti Fanpage tidak akan membantu."
+          : result.error ?? `HTTP ${response.status}`);
         for (const page of result.pages ?? []) if (!seen.has(page.id)) { found.push(page); seen.add(page.id); }
         setMessage(`${found.length} Fanpage ditemukan...`);
         after = result.after ?? null;
@@ -88,6 +90,10 @@ export default function Home() {
                 since: window?.since, until: window?.until }) });
             const data = (await response.json()) as BulkResponse;
             if (!response.ok) {
+              if ([4, 17, 32, 613, 80001].includes(data.code ?? 0)) {
+                retryable = false;
+                throw new Error(`Meta membatasi permintaan API (kode ${data.code}). Hentikan percobaan; lanjutkan setelah batas pulih.`);
+              }
               if (data.reduceLimit && pageLimit > 5) {
                 pageLimit = pageLimit === 100 ? 25 : pageLimit === 25 ? 10 : 5;
                 if (window) window.limit = pageLimit; else limit = pageLimit;

@@ -19,3 +19,5 @@ Buka http://localhost:3000. Alurnya:
 4. Unduh laporan CSV dan pindai arsip lagi untuk mengetahui sisa Story.
 
 Penghapusan permanen. Media mungkin dipakai oleh konten lain. Jangan tutup tab selama proses berjalan; jika koneksi terputus, pindai ulang arsip sebelum mengulang. Token akun dan Page token hanya disimpan di memori halaman dan diteruskan ke server lokal saat dipakai. Jangan bagikan token, masukkan ke GitHub, atau jalankan aplikasi ini pada server publik tanpa autentikasi.
+
+Jika Meta mengembalikan kode `4` (*Application request limit reached*), aplikasi yang menerbitkan token mencapai batas permintaan. Hentikan percobaan dan tunggu hingga Meta memulihkan akses; mengganti Fanpage atau mengulang tombol tidak mempercepat pemulihan. Tool tidak menjadwalkan pemulihan otomatis karena lama pembatasan ditentukan Meta.
