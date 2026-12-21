@@ -82,10 +82,12 @@ export default function Home() {
     finally { setPhase("idle"); }
   }
 
-  async function deleteAll() {
+  async function deleteAll(onlyCurrentBatch = false) {
     if (!page || !preview.length || phase !== "idle") return;
     const selected = page;
-    const answer = window.prompt(`Hapus SEMUA Story arsip dari Fanpage ${selected.name}? Totalnya belum diketahui; aplikasi memproses bertahap sampai arsip kosong. Penghapusan permanen.\n\nKetik HAPUS SEMUA untuk memulai:`);
+    const answer = window.prompt(onlyCurrentBatch
+      ? `Hapus ${preview.length} Story yang SUDAH ditemukan di ${selected.name}? Setelah batch ini selesai, aplikasi berhenti. Penghapusan permanen.\n\nKetik HAPUS SEMUA untuk memulai:`
+      : `Hapus SEMUA Story arsip dari Fanpage ${selected.name}? Totalnya belum diketahui; aplikasi memproses bertahap sampai arsip kosong. Penghapusan permanen.\n\nKetik HAPUS SEMUA untuk memulai:`);
     if (answer !== "HAPUS SEMUA") return;
     setPhase("delete"); stop.current = false; setReport([]);
     let queue = [...preview];
@@ -115,6 +117,7 @@ export default function Home() {
           } else await wait(usage >= 70 ? 2000 : 800);
         }
         if (stop.current) break;
+        if (onlyCurrentBatch) { queue = []; break; }
         await wait(1200);
         const next = await firstBatch(selected);
         if (!next.stories.length) { queue = []; break; }
@@ -124,7 +127,8 @@ export default function Home() {
         setPreview(queue);
       }
       setMessage(stop.current ? `Dihentikan: ${successfulIds.size} berhasil. Muat Story arsip lagi untuk sisanya.`
-        : `Selesai: ${successfulIds.size} Story berhasil dihapus dan halaman arsip pertama kosong.`);
+        : onlyCurrentBatch ? `Batch selesai: ${successfulIds.size} Story berhasil dihapus. Muat Story arsip lagi untuk batch berikutnya.`
+          : `Selesai: ${successfulIds.size} Story berhasil dihapus dan halaman arsip pertama kosong.`);
     } catch (error) {
       setMessage(`Proses berhenti setelah ${successfulIds.size} berhasil. ${error instanceof Error ? error.message : "Respons tidak diketahui."} Unduh laporan, lalu muat arsip lagi setelah masalah selesai.`);
     } finally { setPreview([]); setPhase("idle"); }
@@ -161,8 +165,9 @@ export default function Home() {
     {message && <p className="result" role="status">{message}</p>}
     {page && preview.length > 0 && phase === "idle" && <section className="card">
       <h2>3. Hapus arsip</h2>
-      <p><strong>{preview.length} Story pertama</strong> ditemukan di {page.name}. Total arsip belum diketahui; aplikasi akan mengambil batch berikutnya otomatis.</p>
-      <button className="danger" onClick={() => void deleteAll()}>Hapus semua Story arsip</button>
+      <p><strong>{preview.length} Story pertama</strong> ditemukan di {page.name}. Anda bisa menghapus batch ini saja, lalu mengambil batch berikutnya saat kuota tersedia.</p>
+      <button className="danger" onClick={() => void deleteAll(true)}>Hapus {preview.length} Story ini</button>
+      <button className="secondary" onClick={() => void deleteAll(false)}>Hapus semua otomatis</button>
     </section>}
     {phase === "delete" && <section className="card">
       <h2>Penghapusan berjalan</h2>
